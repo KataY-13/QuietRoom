@@ -443,50 +443,96 @@ async function isBlockedBy(targetUid) {
   return doc.exists;
 }
   
+
 async function blockUser(targetUid) {
-  await db.collection("user").doc(myUid)
-    .collection("blocks").doc(targetUid)
-    .set({ blockedAt: Date.now() });
-  alert("ブロックしました。");
+  const confirmed = confirm(
+    "このユーザーをブロックしますか？\n\n" +
+    "ブロックすると、この相手とは通話できなくなります。\n" +
+    "ブロックしてもよろしいですか？"
+  );
+
+  if (!confirmed) {
+    return;
+  }
+
+  try {
+    await db.collection("user").doc(myUid)
+      .collection("blocks").doc(targetUid)
+      .set({ blockedAt: Date.now() });
+
+    alert("ブロックしました。");
+  } catch (err) {
+    console.error("ブロック失敗:", err);
+    alert("ブロックに失敗しました。もう一度お試しください。");
+  }
 }
 
+
 async function reportUser(targetUid) {
+  // すでに通報済みか確認
   const already = await db.collection("reports")
-    .doc(targetUid).collection("from").doc(myUid).get();
+    .doc(targetUid)
+    .collection("from")
+    .doc(myUid)
+    .get();
 
   if (already.exists) {
     alert("通報済みです。");
     return;
   }
 
-  await db.collection("reports")
-    .doc(targetUid).collection("from").doc(myUid)
-    .set({ reportedAt: Date.now() });
-
-  await db.collection("reports").doc(targetUid)
-    .set(
-      { count: firebase.firestore.FieldValue.increment(1) },
-      { merge: true }
-    );
-  // 通報数確認
-const repSnap = await db.collection("reports").doc(targetUid).get();
-const count = repSnap.data()?.count || 0;
-
-// 10件以上ならBAN
-if (count >= 10) {
-  await db.collection("user").doc(targetUid).set(
-    {
-      banned: true
-    },
-    { merge: true }
+  // 通報前の確認
+  const confirmed = confirm(
+    "このユーザーを通報しますか？\n\n" +
+    "不適切な利用が確認された場合、運営上の対応を行うことがあります。\n" +
+    "通報すると、この相手は自動的にブロックされます。\n\n" +
+    "通報してもよろしいですか？"
   );
-}
 
-  await db.collection("user").doc(myUid)
-    .collection("blocks").doc(targetUid)
-    .set({ blockedAt: Date.now() });
+  if (!confirmed) {
+    return;
+  }
 
-  alert("通報しました。");
+  try {
+    // 通報を登録
+    await db.collection("reports")
+      .doc(targetUid)
+      .collection("from")
+      .doc(myUid)
+      .set({ reportedAt: Date.now() });
+
+    // 通報数を加算
+    await db.collection("reports").doc(targetUid)
+      .set(
+        { count: firebase.firestore.FieldValue.increment(1) },
+        { merge: true }
+      );
+
+    // 通報数を確認
+    const repSnap = await db.collection("reports")
+      .doc(targetUid).get();
+
+    const count = repSnap.data()?.count || 0;
+
+    // 10件以上なら利用停止
+    if (count >= 10) {
+      await db.collection("user").doc(targetUid).set(
+        { banned: true },
+        { merge: true }
+      );
+    }
+
+    // 通報した相手を自動的にブロック
+    await db.collection("user").doc(myUid)
+      .collection("blocks").doc(targetUid)
+      .set({ blockedAt: Date.now() });
+
+    alert("通報しました。相手をブロックしました。");
+
+  } catch (err) {
+    console.error("通報失敗:", err);
+    alert("通報処理に失敗しました。もう一度お試しください。");
+  }
 }
 
   async function startCall(targetUid) {
